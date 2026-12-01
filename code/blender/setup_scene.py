@@ -7,6 +7,15 @@ import bpy
 from mathutils import Vector
 
 
+def resolve_project_path(path, project_root):
+    if path is None:
+        return None
+    path = os.path.expanduser(path)
+    if not os.path.isabs(path):
+        path = os.path.join(project_root, path)
+    return os.path.abspath(path)
+
+
 def clear_scene():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -115,6 +124,14 @@ def main():
     if "--" in sys_argv():
         argv = sys_argv()[sys_argv().index("--") + 1:]
     args = parser.parse_args(argv)
+
+    project_root = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..")
+    )
+    args.mesh = resolve_project_path(args.mesh, project_root)
+    args.hdri = resolve_project_path(args.hdri, project_root)
+    args.outdir = resolve_project_path(args.outdir, project_root)
+    args.cameras = resolve_project_path(args.cameras, project_root)
 
     clear_scene()
     setup_hdri(args.hdri)
