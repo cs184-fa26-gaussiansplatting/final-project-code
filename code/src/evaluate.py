@@ -1,0 +1,94 @@
+import argparse
+import os
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from PIL import Image
+from gsplat import rasterization
+
+from cameras import load_cameras
+from io_utils import read_ply
+from metrics import psnr, ssim
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Render a trained Gaussian PLY and compare against reference renders."
+    )
+    parser.add_argument("--ply", default="output/trained.ply", help="Trained Gaussian PLY")
+    parser.add_argument("--cameras", default="output/cameras.json", help="Camera metadata")
+    parser.add_argument("--renders", default="output/renders", help="Reference render directory")
+    parser.add_argument("--outdir", default="output/eval", help="Comparison image output directory")
+    parser.add_argument("--device", default="cuda")
+    return parser.parse_args()
+
+
+def render_view(params, viewmat, K, width, height):
+    colors, _, _ = rasterization(
+        means=params["means"],
+        quats=F.normalize(params["quats"], dim=-1),
+        scales=torch.exp(params["scales"]),
+        opacities=torch.sigmoid(params["opacities"]).squeeze(-1),
+        colors=params["sh"],
+        viewmats=viewmat[None],
+        Ks=K[None],
+        width=width,
+        height=height,
+        sh_degree=0,
+        near_plane=0.01,
+        far_plane=1e3,
+    )
+    return colors[0]
+
+
+def main():
+    args = parse_args()
+    if args.device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA is required for gsplat rasterization.")
+    device = torch.device(args.device)
+
+    data = read_ply(args.ply)
+    params = {
+        "means": torch.tensor(data["means"], device=device),
+        "sh": torch.tensor(data["sh"], device=device),
+        "scales": torch.log(torch.tensor(data["scales"], device=device).clamp_min(1e-12)),
+        "quats": torch.tensor(data["quats"], device=device),
+        "opacities": torch.logit(
+            torch.tensor(data["opacities"], device=device).clamp(1e-6, 1.0 - 1e-6)
+        ),
+    }
+    cams = load_cameras(args.cameras, args.renders, device=device)
+    viewmats = torch.tensor(cams["viewmats"], device=device)
+    Ks = torch.tensor(cams["Ks"], device=device)
+    images = torch.tensor(cams["images"], device=device)
+
+    os.makedirs(args.outdir, exist_ok=True)
+    psnr_values = []
+    ssim_values = []
+    with torch.no_grad():
+        for i in range(viewmats.shape[0]):
+            render = render_view(
+                params, viewmats[i], Ks[i], cams["width"], cams["height"]
+            ).clamp(0.0, 1.0)
+            target = images[i]
+            p = psnr(render, target)
+            s = ssim(render, target).item()
+            psnr_values.append(p)
+            ssim_values.append(s)
+            print("cam %02d PSNR=%.2f SSIM=%.4f" % (i, p, s))
+
+            pair = torch.cat([target, render], dim=1)
+            Image.fromarray((pair.cpu().numpy() * 255.0).round().astype(np.uint8)).save(
+                os.path.join(args.outdir, "compare_%02d.png" % i)
+            )
+
+    print(
+        "mean PSNR=%.2f SSIM=%.4f"
+        % (float(np.mean(psnr_values)), float(np.mean(ssim_values)))
+    )
+    print("comparison images -> %s" % args.outdir)
+
+
+if __name__ == "__main__":
+    main()

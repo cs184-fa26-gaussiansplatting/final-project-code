@@ -1,0 +1,8 @@
+# Training dependencies. Install with a CUDA-enabled PyTorch build.
+# On Colab, torch is preinstalled; `pip install gsplat tqdm` is enough.
+torch>=2.1
+torchvision>=0.16
+gsplat>=1.0
+numpy>=1.24
+pillow>=10.0
+tqdm>=4.66
