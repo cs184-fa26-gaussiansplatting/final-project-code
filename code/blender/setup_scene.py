@@ -95,6 +95,18 @@ def orb_camera_positions(center, radius, n=8):
         y = center[1] + radius * math.sin(theta)
         z = center[2] + radius * 0.35
         positions.append((x, y, z))
+    for i in range(n):
+        theta = 2.0 * math.pi * i / n
+        x = center[0] + radius * math.cos(theta)
+        y = center[1]
+        z = center[2] + radius * math.sin(theta)
+        positions.append((x, y, z))
+    for i in range(n):
+        theta = 2.0 * math.pi * i / n
+        x = center[0]
+        y = center[1] + radius * math.cos(theta)
+        z = center[2] + radius * math.sin(theta)
+        positions.append((x, y, z))
     return positions
 
 
@@ -110,13 +122,25 @@ def setup_render(resolution_x=1024, resolution_y=1024, samples=128):
 def main():
     import argparse
 
-    parser = argparse.ArgumentParser(description="Blender 4.x: import mesh, HDRI, 8-camera orb render.")
+    parser = argparse.ArgumentParser(
+        description="Blender 4.x: import mesh, HDRI, horizontal and vertical camera orbits."
+    )
     parser.add_argument("--mesh", required=True, help="Path to input mesh (.obj/.ply/.glb)")
     parser.add_argument("--hdri", default=None, help="Optional HDRI environment map path")
     parser.add_argument("--outdir", default="output/renders", help="Render output directory")
     parser.add_argument("--cameras", default="output/cameras.json", help="Camera extrinsic output path")
-    parser.add_argument("--radius", type=float, default=3.0, help="Orbit radius")
-    parser.add_argument("--num-cams", type=int, default=8, help="Number of orbit cameras")
+    parser.add_argument(
+        "--radius",
+        type=float,
+        default=None,
+        help="Override the automatic orbit radius",
+    )
+    parser.add_argument(
+        "--num-cams",
+        type=int,
+        default=8,
+        help="Number of cameras per orbit ring (total: twice this number)",
+    )
     parser.add_argument("--resolution", type=int, default=1024, help="Render resolution")
     parser.add_argument("--samples", type=int, default=128, help="Cycles samples")
     # Blender passes everything after '--' to the script
@@ -139,7 +163,7 @@ def main():
 
     # compute scene center & radius (pure Python; no numpy dependency in blender)
     center = [0.0, 0.0, 0.0]
-    radius = args.radius
+    radius = args.radius if args.radius is not None else 3.0
     if meshes:
         all_coords = []
         for m in meshes:
@@ -153,7 +177,8 @@ def main():
             max_dist = max(
                 math.dist((cx, cy, cz), c) for c in all_coords
             )
-            radius = max(args.radius, max_dist * 1.5)
+            if args.radius is None:
+                radius = max_dist * 5.0 if max_dist > 0 else 3.0
 
     cams = orb_camera_positions(center, radius, args.num_cams)
     look_at = center

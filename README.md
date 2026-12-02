@@ -20,6 +20,8 @@
 * Render reference images with Blender
   * `blender --background --python code/blender/setup_scene.py -- --mesh data/test.obj --hdri data/hdri.exr --outdir output/renders --cameras output/cameras.json --num-cams 8`
   * Relative input and output paths are resolved from the repository root, regardless of Blender's working directory.
+  * The orbit radius scales with the mesh by default; pass `--radius` to set a fixed radius.
+  * `--num-cams` sets the number of cameras in each orbit ring; the default produces 16 renders total.
 
 ## Outputs
 * `output/points.npy`, `output/points.ply`
