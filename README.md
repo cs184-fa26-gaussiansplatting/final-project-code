@@ -34,14 +34,18 @@ Training uses `gsplat`'s differentiable rasterizer, which requires an NVIDIA CUD
 
 1. Open `notebooks/train_colab.ipynb` in [Google Colab](https://colab.research.google.com/).
 2. Set **Runtime > Change runtime type > Hardware accelerator > GPU**.
-3. Run the cells in order. The notebook will:
-   * clone this repository (no data upload needed; `output/monkey.npy`, `output/cameras.json`, and `output/renders/` are committed)
+3. The repository is private, so the notebook needs a token to clone it:
+   * Create a GitHub personal access token that can read this repo (fine-grained with **Contents: Read-only**, or classic with the `repo` scope).
+   * In Colab open the **key icon** (Secrets), add `GITHUB_TOKEN`, and enable **Notebook access**.
+   * Alternatively, download the repo as a ZIP and unzip it in `/content` instead of cloning.
+4. Run the cells in order. The notebook will:
+   * clone this repository using `GITHUB_TOKEN` (no data upload needed; `output/monkey.npy`, `output/cameras.json`, and `output/renders/` are committed)
    * install `gsplat` and `tqdm` (Colab already provides a CUDA-enabled PyTorch)
    * verify CUDA and `gsplat` are available
    * run the training stage:
      * `python code/src/train.py --points output/monkey.npy --cameras output/cameras.json --renders output/renders -o output/trained.ply`
    * download the trained `output/trained.ply`
-4. Open the resulting `.ply` in [SuperSplat](https://superspl.at/).
+5. Open the resulting `.ply` in [SuperSplat](https://superspl.at/).
 
 Notes:
 * The first `gsplat` rasterization call JIT-compiles CUDA kernels and can take a few minutes.
