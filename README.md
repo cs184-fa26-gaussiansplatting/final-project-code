@@ -23,7 +23,8 @@
 * Train the Gaussian splat (requires an NVIDIA CUDA GPU)
   * `python code/src/train.py --points output/monkey.npy --cameras output/cameras.json --renders output/renders -o output/trained.ply`
   * The committed `output/cameras.json` and `output/renders/` correspond to `data/monkey/monkey.obj`, so the initial cloud must be `output/monkey.npy`.
-  * Optional flags: `--iterations`, `--ssim-weight`, per-parameter learning rates, `--log-every`, `--eval-every`.
+  * Optional flags: `--iterations`, `--ssim-weight`, per-parameter learning rates, `--log-every`, `--eval-every`, `--quiet`.
+  * `gsplat`'s noisy first-use build output goes to `output/gsplat_build.log` (set `GSPLAT_VERBOSE=1` to disable redirection).
 * Evaluate the trained splat
   * `python code/src/evaluate.py --ply output/trained.ply --cameras output/cameras.json --renders output/renders`
   * Writes side-by-side reference/render images to `output/eval/` and prints PSNR/SSIM.
@@ -49,6 +50,8 @@ Training uses `gsplat`'s differentiable rasterizer, which requires an NVIDIA CUD
 
 Notes:
 * The first `gsplat` rasterization call JIT-compiles CUDA kernels and can take a few minutes.
+* `gsplat`'s build spinner/compiler output is redirected to `output/gsplat_build.log` so it cannot flood the notebook and crash the browser tab. Set `GSPLAT_VERBOSE=1` to see it live, or `tail output/gsplat_build.log` if initialization fails.
+* Pass `--quiet` to `train.py` to print only periodic evaluations and the final result.
 * Colab runtimes are ephemeral; download `trained.ply` or copy it to Google Drive before the session ends.
 * Blender is not needed for training; it is only used to generate the reference renders.
 

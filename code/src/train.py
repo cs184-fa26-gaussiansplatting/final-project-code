@@ -6,11 +6,12 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from gsplat import rasterization
-
 from cameras import load_cameras
+from gsplat_quiet import import_rasterization
 from io_utils import estimate_scale, initialize_gaussians, load_points, write_ply
 from metrics import psnr, ssim
+
+rasterization = None
 
 
 def parse_args():
@@ -42,6 +43,7 @@ def parse_args():
     parser.add_argument("--lr-final", type=float, default=0.01, help="Fraction of LR at the end")
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--eval-every", type=int, default=500)
+    parser.add_argument("--quiet", action="store_true", help="Only print evaluation and final results")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda")
     return parser.parse_args()
@@ -100,6 +102,8 @@ def activated(params):
 
 
 def main():
+    global rasterization
+
     args = parse_args()
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError(
@@ -107,6 +111,7 @@ def main():
             "or pass --device cpu only if a CPU rasterizer is available."
         )
     device = torch.device(args.device)
+    rasterization = import_rasterization()
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
@@ -164,7 +169,7 @@ def main():
         for group, base_lr in zip(optimizer.param_groups, base_lrs):
             group["lr"] = base_lr * decay
 
-        if step % args.log_every == 0 or step == 1:
+        if not args.quiet and (step % args.log_every == 0 or step == 1):
             print(
                 "step %d/%d loss=%.5f l1=%.5f ssim=%.4f"
                 % (step, args.iterations, loss.item(), l1.item(), 1.0 - ssim_loss.item())

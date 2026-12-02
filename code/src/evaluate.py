@@ -5,11 +5,13 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from PIL import Image
-from gsplat import rasterization
 
 from cameras import load_cameras
+from gsplat_quiet import import_rasterization
 from io_utils import read_ply
 from metrics import psnr, ssim
+
+rasterization = None
 
 
 def parse_args():
@@ -43,10 +45,13 @@ def render_view(params, viewmat, K, width, height):
 
 
 def main():
+    global rasterization
+
     args = parse_args()
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is required for gsplat rasterization.")
     device = torch.device(args.device)
+    rasterization = import_rasterization()
 
     data = read_ply(args.ply)
     params = {
