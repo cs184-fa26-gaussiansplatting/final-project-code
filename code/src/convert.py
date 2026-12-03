@@ -5,10 +5,17 @@ import time
 
 import numpy as np
 
+from io_utils import transform_to_supersplat
 
-def write_ply(path, positions, colors, normals=None, scale=0.005, opacity=0.95):
+
+def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=0.95):
+    if scale <= 0.0:
+        raise ValueError("scale must be greater than zero")
+    if not 0.0 < opacity < 1.0:
+        raise ValueError("opacity must be between zero and one")
+
     n = positions.shape[0]
-    positions = np.asarray(positions, dtype=np.float32)
+    positions = transform_to_supersplat(positions)
     colors = np.asarray(colors, dtype=np.float32)
     if colors.max() > 1.0:
         colors = colors / 255.0
@@ -20,9 +27,10 @@ def write_ply(path, positions, colors, normals=None, scale=0.005, opacity=0.95):
         norms = np.linalg.norm(normals, axis=1, keepdims=True)
         norms[norms == 0] = 1.0
         normals = normals / norms
+        normals = transform_to_supersplat(normals)
 
     # default scale per point
-    scales = np.full((n, 3), scale, dtype=np.float32)
+    scales = np.full((n, 3), np.log(scale), dtype=np.float32)
     # quaternion from normal: rotate z-axis to normal
     quats = np.zeros((n, 4), dtype=np.float32)
     quats[:, 3] = 1.0  # w
@@ -38,7 +46,8 @@ def write_ply(path, positions, colors, normals=None, scale=0.005, opacity=0.95):
             q = q / (np.linalg.norm(q) + 1e-8)
         quats[i] = q
 
-    opacities = np.full((n, 1), opacity, dtype=np.float32)
+    opacity_logit = np.log(opacity / (1.0 - opacity))
+    opacities = np.full((n, 1), opacity_logit, dtype=np.float32)
     # SH DC: color = 0.5 + C0 * sh_dc  =>  sh_dc = (color - 0.5) / C0
     C0 = 0.28209479177387814
     sh_dc = (colors - 0.5) / C0
@@ -77,7 +86,7 @@ end_header
                 sh_dc[i, 0], sh_dc[i, 1], sh_dc[i, 2],
                 opacities[i, 0],
                 scales[i, 0], scales[i, 1], scales[i, 2],
-                quats[i, 0], quats[i, 1], quats[i, 2], quats[i, 3],
+                quats[i, 3], quats[i, 0], quats[i, 1], quats[i, 2],
             )
             f.write(row)
 
@@ -91,7 +100,7 @@ def main():
         "-o", "--out", default="output/splat.ply", help="Output .ply path"
     )
     parser.add_argument(
-        "--scale", type=float, default=0.005, help="Per-point scale (default 0.005)"
+        "--scale", type=float, default=0.001, help="Per-point scale (default 0.001)"
     )
     parser.add_argument(
         "--opacity", type=float, default=0.95, help="Per-point opacity (default 0.95)"

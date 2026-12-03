@@ -4,6 +4,8 @@ import os
 import numpy as np
 from PIL import Image
 
+from io_utils import BLENDER_TO_SUPERSPLAT
+
 # Blender creates cameras with these defaults; setup_scene.py never overrides them.
 BLENDER_LENS_MM = 50.0
 BLENDER_SENSOR_WIDTH_MM = 36.0
@@ -70,11 +72,18 @@ def intrinsics_for(cam, width, height):
     )
 
 
+def transform_viewmat_to_supersplat(viewmat):
+    world_transform = np.eye(4, dtype=np.float32)
+    world_transform[:3, :3] = BLENDER_TO_SUPERSPLAT
+    return np.asarray(viewmat, dtype=np.float32) @ np.linalg.inv(world_transform)
+
+
 def load_cameras(cameras_json, renders_dir, device="cuda"):
     """Load camera poses, intrinsics, and reference images.
 
-    Returns a dict with ``viewmats`` (C,4,4), ``Ks`` (C,3,3), ``images``
-    (C,H,W,3) in [0,1], plus ``width`` and ``height``.
+    Returns a dict with ``viewmats`` in SuperSplat coordinates (C,4,4),
+    ``Ks`` (C,3,3), ``images`` (C,H,W,3) in [0,1], plus ``width`` and
+    ``height``.
     """
     with open(cameras_json, "r") as f:
         data = json.load(f)
@@ -106,7 +115,8 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
                 % (width, height, w, h)
             )
 
-        viewmats.append(look_at_viewmat(cam["location"], cam["look_at"]))
+        viewmat = look_at_viewmat(cam["location"], cam["look_at"])
+        viewmats.append(transform_viewmat_to_supersplat(viewmat))
         intrinsics.append(intrinsics_for(cam, w, h))
         images.append(rgb)
 

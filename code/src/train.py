@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 from cameras import load_cameras
 from gsplat_quiet import import_rasterization
-from io_utils import estimate_scale, initialize_gaussians, load_points, write_ply
+from io_utils import initialize_gaussians, load_points, transform_to_supersplat, write_ply
 from metrics import psnr, ssim
 
 rasterization = None
@@ -30,8 +30,8 @@ def parse_args():
     parser.add_argument(
         "--init-scale",
         type=float,
-        default=None,
-        help="Initial Gaussian scale (default: estimate from point spacing)",
+        default=0.001,
+        help="Initial Gaussian scale (default 0.001, matching convert.py)",
     )
     parser.add_argument("--init-opacity", type=float, default=0.95, help="Initial opacity")
     parser.add_argument("--ssim-weight", type=float, default=0.2, help="Weight for (1 - SSIM)")
@@ -117,12 +117,11 @@ def main():
 
     t0 = time.perf_counter()
     points, colors, normals = load_points(args.points)
-    init_scale = args.init_scale
-    if init_scale is None:
-        init_scale = estimate_scale(points, seed=args.seed)
-        print("estimated initial scale: %.5f" % init_scale)
+    points = transform_to_supersplat(points)
+    if normals is not None:
+        normals = transform_to_supersplat(normals)
     init = initialize_gaussians(
-        points, colors, normals, init_scale, args.init_opacity
+        points, colors, normals, args.init_scale, args.init_opacity
     )
     params = build_parameters(init, device)
     cams = load_cameras(args.cameras, args.renders, device=device)

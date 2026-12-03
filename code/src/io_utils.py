@@ -4,6 +4,11 @@ import struct
 import numpy as np
 
 SH_C0 = 0.28209479177387814
+BLENDER_TO_SUPERSPLAT = np.diag([-1.0, -1.0, -1.0]).astype(np.float32)
+
+
+def transform_to_supersplat(coordinates):
+    return np.asarray(coordinates, dtype=np.float32) @ BLENDER_TO_SUPERSPLAT.T
 
 
 def load_points(path):
@@ -59,7 +64,7 @@ def estimate_scale(points, max_samples=1000, seed=0):
     return float(np.median(nearest))
 
 
-def initialize_gaussians(points, colors, normals=None, init_scale=0.005, init_opacity=0.95):
+def initialize_gaussians(points, colors, normals=None, init_scale=0.001, init_opacity=0.95):
     """Build the initial trainable Gaussian parameters from a point cloud."""
     n = points.shape[0]
     if normals is None:

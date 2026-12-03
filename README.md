@@ -15,14 +15,14 @@
 * View the sampled point cloud
   * `python code/src/view_points.py`
   * To view another file: `python code/src/view_points.py path/to/points.npy`
-* Convert points to Gaussian splat PLY
-  * `python code/src/convert.py output/points.npy -o output/splat.ply --scale 0.005 --opacity 0.95`
+* Convert Blender Z-up points to SuperSplat axes (+X left, +Y away, +Z down; initial scale defaults to `0.001`)
+  * `python code/src/convert.py output/points.npy -o output/splat.ply --opacity 0.95`
 * Render reference images with Blender
   * `blender --background --python code/blender/setup_scene.py -- --mesh data/test.obj --hdri data/hdri.exr --outdir output/renders --cameras output/cameras.json --num-cams 8`
   * Relative input and output paths are resolved from the repository root, regardless of Blender's working directory.
   * The orbit radius scales with the mesh by default; pass `--radius` to set a fixed radius.
   * `--num-cams` sets the number of cameras in each orbit ring; the default produces 16 renders total.
-* Train the Gaussian splat (requires an NVIDIA CUDA GPU)
+* Train the Gaussian splat (requires an NVIDIA CUDA GPU; initialization uses the same coordinate mapping and default scale as `convert.py`)
   * `python code/src/train.py --points output/monkey.npy --cameras output/cameras.json --renders output/renders -o output/trained.ply`
   * The committed `output/cameras.json` and `output/renders/` correspond to `data/monkey/monkey.obj`, so the initial cloud must be `output/monkey.npy`.
   * Optional flags: `--iterations`, `--ssim-weight`, per-parameter learning rates, `--log-every`, `--eval-every`, `--quiet`.
