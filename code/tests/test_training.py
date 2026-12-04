@@ -3,10 +3,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
 from gsplat.strategy import DefaultStrategy
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -16,6 +18,7 @@ from train import (
     build_parameters,
     load_checkpoint,
     save_checkpoint,
+    evaluate,
     scheduled_sh_degree,
 )
 
@@ -86,6 +89,26 @@ class TrainingTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "non-finite values"):
                 read_ply(path)
+
+    def test_evaluate_saves_side_by_side_images(self):
+        cams = {
+            "viewmats": torch.eye(4).unsqueeze(0),
+            "Ks": torch.eye(3).unsqueeze(0),
+            "images": torch.full((1, 2, 3, 3), 0.5),
+            "width": 3,
+            "height": 2,
+        }
+        rendered = torch.zeros((2, 3, 3))
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("train.render_view", return_value=rendered):
+                evaluate({}, cams, sh_degree=0, image_dir=directory)
+
+            with Image.open(Path(directory) / "compare_00.png") as image:
+                pixels = np.asarray(image)
+
+        self.assertEqual(pixels.shape, (2, 6, 3))
+        np.testing.assert_array_equal(pixels[:, :3], 128)
+        np.testing.assert_array_equal(pixels[:, 3:], 0)
 
     def test_refinement_duplicates_high_gradient_small_gaussians(self):
         init = initialize_gaussians(

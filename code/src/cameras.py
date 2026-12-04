@@ -6,70 +6,12 @@ from PIL import Image
 
 from io_utils import BLENDER_TO_SUPERSPLAT
 
-# Blender creates cameras with these defaults; setup_scene.py never overrides them.
-BLENDER_LENS_MM = 50.0
-BLENDER_SENSOR_WIDTH_MM = 36.0
-
-
-def _normalize(v):
-    norm = np.linalg.norm(v)
-    if norm < 1e-12:
-        return v
-    return v / norm
-
-
-def look_at_viewmat(location, look_at):
-    """Build an OpenCV-style world-to-camera matrix from a Blender look-at pose.
-
-    OpenCV cameras look down +Z with +X right and +Y down. Blender cameras look
-    down -Z with +Y up, so the rotation basis is converted accordingly.
-    """
-    eye = np.asarray(location, dtype=np.float64)
-    target = np.asarray(look_at, dtype=np.float64)
-
-    forward = _normalize(target - eye)
-    z_blender = -forward
-
-    up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
-    x_blender = np.cross(up, z_blender)
-    if np.linalg.norm(x_blender) < 1e-8:
-        up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
-        x_blender = np.cross(up, z_blender)
-    x_blender = _normalize(x_blender)
-    y_blender = np.cross(z_blender, x_blender)
-
-    # OpenCV columns are [right, down, forward].
-    rotation = np.stack([x_blender, -y_blender, forward], axis=1)
-    c2w = np.eye(4, dtype=np.float64)
-    c2w[:3, :3] = rotation
-    c2w[:3, 3] = eye
-
-    viewmat = np.linalg.inv(c2w)
-    return viewmat.astype(np.float32)
-
-
-def intrinsics_for(cam, width, height):
-    """Return a 3x3 intrinsic matrix in pixels.
-
-    Uses explicit values from cameras.json when present, otherwise derives a
-    pinhole model from Blender's default 50 mm lens / 36 mm sensor.
-    """
-    if "K" in cam:
-        return np.asarray(cam["K"], dtype=np.float32).reshape(3, 3)
-
-    focal = BLENDER_LENS_MM / BLENDER_SENSOR_WIDTH_MM
-    fx = cam.get("fx")
-    fy = cam.get("fy")
-    if fx is None:
-        fx = width * focal
-    if fy is None:
-        fy = fx
-    cx = cam.get("cx", width / 2.0)
-    cy = cam.get("cy", height / 2.0)
-
-    return np.array(
-        [[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]], dtype=np.float32
-    )
+def intrinsics_for(cam):
+    """Return the Blender-exported 3x3 intrinsic matrix in pixels."""
+    intrinsics = np.asarray(cam["K"], dtype=np.float32)
+    if intrinsics.shape != (3, 3) or not np.isfinite(intrinsics).all():
+        raise ValueError("Camera K must be a finite 3x3 matrix")
+    return intrinsics
 
 
 def transform_viewmat_to_supersplat(viewmat):
@@ -88,6 +30,11 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
     with open(cameras_json, "r") as f:
         data = json.load(f)
     entries = data["cameras"] if isinstance(data, dict) else data
+    if any("viewmat" not in cam or "K" not in cam for cam in entries):
+        raise ValueError(
+            "Camera metadata is missing Blender-exported viewmat/K calibration. "
+            "Regenerate cameras.json and renders with setup_scene.py before training or evaluation."
+        )
 
     viewmats = []
     intrinsics = []
@@ -115,9 +62,11 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
                 % (width, height, w, h)
             )
 
-        viewmat = look_at_viewmat(cam["location"], cam["look_at"])
+        viewmat = np.asarray(cam["viewmat"], dtype=np.float32)
+        if viewmat.shape != (4, 4) or not np.isfinite(viewmat).all():
+            raise ValueError("Camera viewmat must be a finite 4x4 matrix")
         viewmats.append(transform_viewmat_to_supersplat(viewmat))
-        intrinsics.append(intrinsics_for(cam, w, h))
+        intrinsics.append(intrinsics_for(cam))
         images.append(rgb)
 
     if not images:

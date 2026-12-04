@@ -5,6 +5,7 @@ import time
 import numpy as np
 import torch
 import torch.nn.functional as F
+from PIL import Image
 from gsplat.strategy import DefaultStrategy
 
 from cameras import load_cameras
@@ -69,6 +70,11 @@ def parse_args():
     parser.add_argument("--opacity-reset-every", type=int, default=3000)
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--eval-every", type=int, default=500)
+    parser.add_argument(
+        "--eval-outdir",
+        default="output/train_eval",
+        help="Directory for side-by-side images saved at each evaluation",
+    )
     parser.add_argument("--checkpoint-every", type=int, default=500)
     parser.add_argument("--checkpoint-path", default="output/training.ckpt")
     parser.add_argument("--resume", help="Resume from a training checkpoint")
@@ -122,7 +128,9 @@ def render_view(params, viewmat, K, width, height, sh_degree=0, return_info=Fals
 
 
 @torch.no_grad()
-def evaluate(params, cams, sh_degree):
+def evaluate(params, cams, sh_degree, image_dir=None):
+    if image_dir is not None:
+        os.makedirs(image_dir, exist_ok=True)
     psnr_values = []
     ssim_values = []
     for i in range(cams["viewmats"].shape[0]):
@@ -133,6 +141,14 @@ def evaluate(params, cams, sh_degree):
         target = cams["images"][i]
         psnr_values.append(psnr(image, target))
         ssim_values.append(ssim(image, target).item())
+        if image_dir is not None:
+            comparison = torch.cat([target, image], dim=1)
+            pixels = (
+                comparison.detach().cpu().numpy() * 255.0
+            ).round().astype(np.uint8)
+            Image.fromarray(pixels).save(
+                os.path.join(image_dir, "compare_%02d.png" % i)
+            )
     return float(np.mean(psnr_values)), float(np.mean(ssim_values))
 
 
@@ -375,11 +391,19 @@ def main():
             )
 
         if args.eval_every > 0 and step % args.eval_every == 0:
-            mean_psnr, mean_ssim = evaluate(params, cams, sh_degree)
+            image_dir = os.path.join(args.eval_outdir, "step_%06d" % step)
+            mean_psnr, mean_ssim = evaluate(
+                params, cams, sh_degree, image_dir=image_dir
+            )
             print("  eval PSNR=%.2f SSIM=%.4f" % (mean_psnr, mean_ssim))
+            print("  evaluation images -> %s" % image_dir)
 
-    mean_psnr, mean_ssim = evaluate(params, cams, args.max_sh_degree)
+    final_image_dir = os.path.join(args.eval_outdir, "final")
+    mean_psnr, mean_ssim = evaluate(
+        params, cams, args.max_sh_degree, image_dir=final_image_dir
+    )
     print("final PSNR=%.2f SSIM=%.4f" % (mean_psnr, mean_ssim))
+    print("final evaluation images -> %s" % final_image_dir)
 
     save_checkpoint(
         args.checkpoint_path, max(args.iterations, start_step - 1),

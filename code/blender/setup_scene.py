@@ -4,7 +4,7 @@ import os
 
 import bpy
 
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 
 def resolve_project_path(path, project_root):
@@ -119,6 +119,46 @@ def setup_render(resolution_x=1024, resolution_y=1024, samples=128):
     scene.cycles.device = "GPU" if bpy.context.preferences.addons.get("cycles") else "CPU"
 
 
+def camera_calibration(scene, camera):
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    camera = camera.evaluated_get(depsgraph)
+    render = scene.render
+    width = int(render.resolution_x * render.resolution_percentage / 100)
+    height = int(render.resolution_y * render.resolution_percentage / 100)
+    projection = camera.calc_matrix_camera(
+        depsgraph,
+        x=width,
+        y=height,
+        scale_x=render.pixel_aspect_x,
+        scale_y=render.pixel_aspect_y,
+    )
+    viewmat = Matrix(
+        (
+            (1.0, 0.0, 0.0, 0.0),
+            (0.0, -1.0, 0.0, 0.0),
+            (0.0, 0.0, -1.0, 0.0),
+            (0.0, 0.0, 0.0, 1.0),
+        )
+    ) @ camera.matrix_world.inverted()
+    intrinsics = [
+        [
+            float(projection[0][0]) * width / 2.0,
+            0.0,
+            width * (1.0 - float(projection[0][2])) / 2.0,
+        ],
+        [
+            0.0,
+            float(projection[1][1]) * height / 2.0,
+            height * (1.0 + float(projection[1][2])) / 2.0,
+        ],
+        [0.0, 0.0, 1.0],
+    ]
+    return (
+        [[float(value) for value in row] for row in viewmat],
+        intrinsics,
+    )
+
+
 def main():
     import argparse
 
@@ -160,6 +200,7 @@ def main():
     clear_scene()
     setup_hdri(args.hdri)
     meshes = import_mesh(args.mesh)
+    setup_render(args.resolution, args.resolution, args.samples)
 
     # compute scene center & radius (pure Python; no numpy dependency in blender)
     center = [0.0, 0.0, 0.0]
@@ -192,6 +233,8 @@ def main():
         cam_name = "Cam%02d" % i
         cam = add_camera(pos, look_at, cam_name)
         scene.camera = cam
+        bpy.context.view_layer.update()
+        viewmat, intrinsics = camera_calibration(scene, cam)
         scene.render.filepath = os.path.join(args.outdir, "cam%02d.png" % i)
         bpy.ops.render.render(write_still=True)
         camera_meta.append({
@@ -199,11 +242,13 @@ def main():
             "name": cam_name,
             "location": list(pos),
             "look_at": list(look_at),
+            "viewmat": viewmat,
+            "K": intrinsics,
             "image": "cam%02d.png" % i,
         })
 
     with open(args.cameras, "w") as f:
-        json.dump({"cameras": camera_meta}, f, indent=2)
+        json.dump({"camera_format": 2, "cameras": camera_meta}, f, indent=2)
 
     print("rendered %d cameras -> %s" % (len(cams), args.outdir))
     print("camera metadata -> %s" % args.cameras)

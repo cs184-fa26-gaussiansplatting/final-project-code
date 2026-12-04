@@ -20,12 +20,14 @@
 * Render reference images with Blender
   * `blender --background --python code/blender/setup_scene.py -- --mesh data/test.obj --hdri data/hdri.exr --outdir output/renders --cameras output/cameras.json --num-cams 8`
   * Relative input and output paths are resolved from the repository root, regardless of Blender's working directory.
+  * Camera metadata stores Blender's exact world-to-camera matrices and intrinsics. After upgrading, regenerate both the cameras file and renders before training; legacy pose-only metadata is rejected because it cannot describe Blender's camera roll reliably at the orbit poles.
   * The orbit radius scales with the mesh by default; pass `--radius` to set a fixed radius.
   * `--num-cams` sets the number of cameras in each orbit ring; the default produces 16 renders total.
 * Train the Gaussian splat (requires an NVIDIA CUDA GPU; initialization uses the same coordinate mapping and default scale as `convert.py`)
   * `python code/src/train.py --points output/monkey.npy --cameras output/cameras.json --renders output/renders -o output/trained.ply`
   * The committed `output/cameras.json` and `output/renders/` correspond to `data/monkey/monkey.obj`, so the initial cloud must be `output/monkey.npy`.
   * Training progressively increases SH degree (every 1000 steps, up to degree 3), densifies/prunes Gaussians, and saves resumable checkpoints to `output/training.ckpt` every 500 steps. Longer runs are needed to reach degree 3 and the default 3000-step opacity reset. Resume with `--resume output/training.ckpt`.
+  * Every evaluation saves side-by-side reference/render images under `output/train_eval/step_XXXXXX/`; the final images are saved under `output/train_eval/final/`.
   * Optional flags include `--auto-init-scale`, `--max-sh-degree`, `--sh-degree-interval`, `--refine-start-iter`, `--refine-every`, `--checkpoint-every`, `--checkpoint-path`, `--iterations`, per-parameter learning rates, and `--quiet`.
   * `gsplat`'s noisy first-use build output goes to `output/gsplat_build.log` (set `GSPLAT_VERBOSE=1` to disable redirection).
 * Evaluate the trained splat
@@ -64,3 +66,4 @@ Notes:
 * `output/renders/*.png`, `output/cameras.json`
 * `output/trained.ply` (after training)
 * `output/eval/compare_*.png` (after evaluation)
+* `output/train_eval/step_XXXXXX/compare_*.png` (during training)
