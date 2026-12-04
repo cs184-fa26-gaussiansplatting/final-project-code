@@ -26,7 +26,7 @@ def parse_args():
     return parser.parse_args()
 
 
-def render_view(params, viewmat, K, width, height):
+def render_view(params, viewmat, K, width, height, sh_degree):
     colors, _, _ = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
@@ -37,7 +37,7 @@ def render_view(params, viewmat, K, width, height):
         Ks=K[None],
         width=width,
         height=height,
-        sh_degree=0,
+        sh_degree=sh_degree,
         near_plane=0.01,
         far_plane=1e3,
     )
@@ -54,6 +54,10 @@ def main():
     rasterization = import_rasterization()
 
     data = read_ply(args.ply)
+    coefficient_count = data["sh"].shape[1]
+    sh_degree = int(np.sqrt(coefficient_count)) - 1
+    if (sh_degree + 1) ** 2 != coefficient_count:
+        raise ValueError("PLY SH coefficient count must be a perfect square")
     params = {
         "means": torch.tensor(data["means"], device=device),
         "sh": torch.tensor(data["sh"], device=device),
@@ -74,7 +78,7 @@ def main():
     with torch.no_grad():
         for i in range(viewmats.shape[0]):
             render = render_view(
-                params, viewmats[i], Ks[i], cams["width"], cams["height"]
+                params, viewmats[i], Ks[i], cams["width"], cams["height"], sh_degree
             ).clamp(0.0, 1.0)
             target = images[i]
             p = psnr(render, target)

@@ -1,0 +1,173 @@
+import argparse
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import torch
+from gsplat.strategy import DefaultStrategy
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from io_utils import estimate_scale, initialize_gaussians, read_ply, write_ply
+from train import (
+    build_optimizers,
+    build_parameters,
+    load_checkpoint,
+    save_checkpoint,
+    scheduled_sh_degree,
+)
+
+
+class TrainingTests(unittest.TestCase):
+    def test_scale_estimation_uses_nearest_neighbor_spacing(self):
+        points = np.array([[0, 0, 0], [1, 0, 0], [3, 0, 0]], dtype=np.float32)
+        self.assertAlmostEqual(estimate_scale(points, max_samples=3, seed=0), 1.0)
+
+    def test_initialization_allocates_progressive_sh_coefficients(self):
+        points = np.zeros((2, 3), dtype=np.float32)
+        colors = np.array([[0.2, 0.4, 0.6], [0.8, 0.5, 0.3]], dtype=np.float32)
+        params = initialize_gaussians(points, colors, sh_degree=3)
+        self.assertEqual(params["sh"].shape, (2, 16, 3))
+        np.testing.assert_array_equal(params["sh"][:, 1:, :], 0.0)
+
+    def test_sh_degree_schedule_increases_at_configured_intervals(self):
+        self.assertEqual(scheduled_sh_degree(1, max_degree=3, interval=100), 0)
+        self.assertEqual(scheduled_sh_degree(101, max_degree=3, interval=100), 1)
+        self.assertEqual(scheduled_sh_degree(1000, max_degree=2, interval=100), 2)
+
+    def test_ply_round_trip_preserves_all_sh_coefficients(self):
+        params = {
+            "means": np.array([[1, 2, 3]], dtype=np.float32),
+            "sh": np.arange(48, dtype=np.float32).reshape(1, 16, 3) / 100.0,
+            "scales": np.full((1, 3), 0.001, dtype=np.float32),
+            "quats": np.array([[1, 0, 0, 0]], dtype=np.float32),
+            "opacities": np.array([[0.95]], dtype=np.float32),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "sh_degree_3.ply")
+            write_ply(path, params)
+            loaded = read_ply(path)
+
+        np.testing.assert_allclose(loaded["sh"], params["sh"], atol=1e-6)
+        np.testing.assert_allclose(loaded["means"], params["means"], atol=1e-6)
+        np.testing.assert_allclose(loaded["scales"], params["scales"], rtol=1e-6)
+        np.testing.assert_allclose(loaded["opacities"], params["opacities"], atol=1e-6)
+
+    def test_refinement_duplicates_high_gradient_small_gaussians(self):
+        init = initialize_gaussians(
+            np.zeros((2, 3), dtype=np.float32),
+            np.full((2, 3), 0.5, dtype=np.float32),
+            sh_degree=0,
+        )
+        params = build_parameters(init, "cpu")
+        args = argparse.Namespace(
+            lr_means=1e-3,
+            lr_sh=2.5e-3,
+            lr_scales=5e-3,
+            lr_quats=1e-3,
+            lr_opacities=5e-2,
+        )
+        optimizers = build_optimizers(params, args)
+        strategy = DefaultStrategy(
+            refine_start_iter=0,
+            refine_stop_iter=2,
+            refine_every=1,
+            reset_every=10,
+            grow_grad2d=1e-4,
+        )
+        state = strategy.initialize_state(scene_scale=1.0)
+        means2d = torch.zeros((1, 2, 2), requires_grad=True)
+        info = {
+            "means2d": means2d,
+            "radii": torch.ones((1, 2, 2)),
+            "gaussian_ids": torch.arange(2),
+            "width": 100,
+            "height": 100,
+            "n_cameras": 1,
+        }
+
+        strategy.step_pre_backward(params, optimizers, state, 1, info)
+        loss = means2d.sum() + sum(value.square().sum() * 0.0 for value in params.values())
+        loss.backward()
+        for optimizer in optimizers.values():
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+        strategy.step_post_backward(params, optimizers, state, 1, info, packed=False)
+
+        self.assertEqual(len(params["means"]), 4)
+
+    def test_checkpoint_round_trip_restores_dynamic_gaussians(self):
+        init = initialize_gaussians(
+            np.zeros((2, 3), dtype=np.float32),
+            np.full((2, 3), 0.5, dtype=np.float32),
+            sh_degree=0,
+        )
+        params = build_parameters(init, "cpu")
+        args = argparse.Namespace(
+            lr_means=1e-3,
+            lr_sh=2.5e-3,
+            lr_scales=5e-3,
+            lr_quats=1e-3,
+            lr_opacities=5e-2,
+            max_sh_degree=0,
+            sh_degree_interval=1000,
+            init_scale=0.001,
+            auto_init_scale=False,
+            init_opacity=0.95,
+            refine_start_iter=0,
+            refine_every=1,
+            prune_opacity=0.005,
+            grow_grad2d=0.0001,
+            opacity_reset_every=3000,
+        )
+        optimizers = build_optimizers(params, args)
+        strategy = DefaultStrategy(
+            refine_start_iter=args.refine_start_iter,
+            refine_stop_iter=2,
+            refine_every=args.refine_every,
+            reset_every=args.opacity_reset_every,
+            grow_grad2d=args.grow_grad2d,
+        )
+        state = strategy.initialize_state(scene_scale=1.0)
+        means2d = torch.zeros((1, 2, 2), requires_grad=True)
+        info = {
+            "means2d": means2d,
+            "radii": torch.ones((1, 2, 2)),
+            "gaussian_ids": torch.arange(2),
+            "width": 100,
+            "height": 100,
+            "n_cameras": 1,
+        }
+        strategy.step_pre_backward(params, optimizers, state, 1, info)
+        (means2d.sum() + sum(p.sum() * 0.0 for p in params.values())).backward()
+        for optimizer in optimizers.values():
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+        strategy.step_post_backward(params, optimizers, state, 1, info, packed=False)
+        self.assertEqual(len(params["means"]), 4)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "training.ckpt")
+            save_checkpoint(path, 1, params, optimizers, state, args)
+            checkpoint, restored_params, restored_state = load_checkpoint(
+                path, torch.device("cpu"), args
+            )
+            restored_optimizers = build_optimizers(restored_params, args)
+            for name, optimizer in restored_optimizers.items():
+                optimizer.load_state_dict(checkpoint["optimizers"][name])
+
+        self.assertEqual(checkpoint["step"], 1)
+        self.assertEqual(len(restored_params["means"]), 4)
+        self.assertEqual(restored_state["grad2d"].shape, (4,))
+        self.assertEqual(
+            restored_optimizers["means"]
+            .state[restored_params["means"]]["exp_avg"]
+            .shape,
+            restored_params["means"].shape,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

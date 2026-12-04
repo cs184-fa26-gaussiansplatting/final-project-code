@@ -55,27 +55,46 @@ def estimate_scale(points, max_samples=1000, seed=0):
     """Estimate a reasonable initial Gaussian scale from point spacing."""
     points = np.asarray(points, dtype=np.float32)
     n = points.shape[0]
+    if n < 2:
+        raise ValueError("At least two points are required to estimate scale")
+
     rng = np.random.default_rng(seed)
     idx = rng.choice(n, size=min(max_samples, n), replace=False)
     sub = points[idx]
-    d2 = ((sub[:, None, :] - points[None, :, :]) ** 2).sum(axis=-1)
-    d2[np.arange(len(idx)), idx] = np.inf
-    nearest = np.sqrt(d2.min(axis=1))
-    return float(np.median(nearest))
+    nearest_squared = np.empty(len(idx), dtype=np.float32)
+    chunk_size = max(1, min(64, 2_000_000 // n))
+    for start in range(0, len(idx), chunk_size):
+        end = min(start + chunk_size, len(idx))
+        delta = sub[start:end, None, :] - points[None, :, :]
+        distances_squared = np.sum(delta * delta, axis=-1)
+        distances_squared[np.arange(end - start), idx[start:end]] = np.inf
+        nearest_squared[start:end] = distances_squared.min(axis=1)
+
+    nearest = np.sqrt(nearest_squared)
+    scale = float(np.median(nearest))
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("Could not estimate a positive scale from point spacing")
+    return scale
 
 
-def initialize_gaussians(points, colors, normals=None, init_scale=0.001, init_opacity=0.95):
+def initialize_gaussians(
+    points, colors, normals=None, init_scale=0.001, init_opacity=0.95, sh_degree=0
+):
     """Build the initial trainable Gaussian parameters from a point cloud."""
     n = points.shape[0]
+    if sh_degree < 0:
+        raise ValueError("SH degree must be non-negative")
     if normals is None:
         quats = np.zeros((n, 4), dtype=np.float32)
         quats[:, 0] = 1.0
     else:
         quats = quats_from_normals(normals)
 
+    sh = np.zeros((n, (sh_degree + 1) ** 2, 3), dtype=np.float32)
+    sh[:, 0, :] = (np.asarray(colors, dtype=np.float32) - 0.5) / SH_C0
     return {
         "means": np.asarray(points, dtype=np.float32),
-        "sh": ((np.asarray(colors, dtype=np.float32) - 0.5) / SH_C0)[:, None, :],
+        "sh": sh,
         "scales": np.full((n, 3), np.log(init_scale), dtype=np.float32),
         "quats": quats,
         "opacities": np.full((n, 1), np.log(init_opacity / (1.0 - init_opacity)), dtype=np.float32),
@@ -107,11 +126,18 @@ def write_ply(path, params):
 
     ``scales`` and ``opacities`` must be raw values (not log / logit); they are
     transformed here so the file loads correctly in gsplat and SuperSplat.
+    SH coefficients are stored in degree-major order after the DC properties.
     """
     means = np.asarray(params["means"], dtype=np.float32)
     sh = np.asarray(params["sh"], dtype=np.float32)
-    if sh.ndim == 3:
-        sh = sh[:, 0, :]
+    if sh.ndim == 2:
+        sh = sh[:, None, :]
+    if sh.ndim != 3 or sh.shape[0] != len(means) or sh.shape[2] != 3:
+        raise ValueError("SH coefficients must have shape (N, K, 3)")
+    sh_degree = int(np.sqrt(sh.shape[1])) - 1
+    if (sh_degree + 1) ** 2 != sh.shape[1]:
+        raise ValueError("SH coefficient count must be a perfect square")
+
     scales = np.log(np.clip(np.asarray(params["scales"], dtype=np.float32), 1e-12, None))
     quats = np.asarray(params["quats"], dtype=np.float32)
     quats = quats / np.clip(np.linalg.norm(quats, axis=1, keepdims=True), 1e-12, None)
@@ -121,40 +147,53 @@ def write_ply(path, params):
     )
 
     n = means.shape[0]
-    header = (
-        "ply\n"
-        "format binary_little_endian 1.0\n"
-        "element vertex %d\n"
-        "property float x\n"
-        "property float y\n"
-        "property float z\n"
-        "property float f_dc_0\n"
-        "property float f_dc_1\n"
-        "property float f_dc_2\n"
-        "property float opacity\n"
-        "property float scale_0\n"
-        "property float scale_1\n"
-        "property float scale_2\n"
-        "property float rot_0\n"
-        "property float rot_1\n"
-        "property float rot_2\n"
-        "property float rot_3\n"
-        "end_header\n"
-    ) % n
+    header_lines = [
+        "ply",
+        "format binary_little_endian 1.0",
+        "element vertex %d" % n,
+        "property float x",
+        "property float y",
+        "property float z",
+        "property float f_dc_0",
+        "property float f_dc_1",
+        "property float f_dc_2",
+    ]
+    header_lines.extend(
+        "property float f_rest_%d" % i for i in range((sh.shape[1] - 1) * 3)
+    )
+    header_lines.extend(
+        [
+            "property float opacity",
+            "property float scale_0",
+            "property float scale_1",
+            "property float scale_2",
+            "property float rot_0",
+            "property float rot_1",
+            "property float rot_2",
+            "property float rot_3",
+            "end_header",
+        ]
+    )
+    header = "\n".join(header_lines) + "\n"
 
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     with open(path, "wb") as f:
         f.write(header.encode("ascii"))
         for i in range(n):
-            f.write(
-                struct.pack(
-                    "<ffffffffffffff",
-                    means[i, 0], means[i, 1], means[i, 2],
-                    sh[i, 0], sh[i, 1], sh[i, 2],
+            row = [
+                means[i, 0], means[i, 1], means[i, 2],
+                sh[i, 0, 0], sh[i, 0, 1], sh[i, 0, 2],
+            ]
+            row.extend(sh[i, 1:, :].reshape(-1))
+            row.extend(
+                [
                     opacities[i],
                     scales[i, 0], scales[i, 1], scales[i, 2],
                     quats[i, 0], quats[i, 1], quats[i, 2], quats[i, 3],
-                )
+                ]
+            )
+            f.write(
+                struct.pack("<%df" % len(row), *row)
             )
 
 
@@ -198,7 +237,22 @@ def read_ply(path):
         return np.stack([columns[name] for name in names], axis=1)
 
     means = stack(["x", "y", "z"]).astype(np.float32)
-    sh = stack(["f_dc_0", "f_dc_1", "f_dc_2"]).astype(np.float32)[:, None, :]
+    sh_dc = stack(["f_dc_0", "f_dc_1", "f_dc_2"]).astype(np.float32)[:, None, :]
+    rest_names = sorted(
+        (name for name in columns if name.startswith("f_rest_")),
+        key=lambda name: int(name[len("f_rest_"):]),
+    )
+    if rest_names:
+        rest_indices = [int(name[len("f_rest_"):]) for name in rest_names]
+        if rest_indices != list(range(len(rest_names))) or len(rest_names) % 3:
+            raise ValueError("PLY SH rest properties must be contiguous groups of 3")
+        rest = stack(rest_names).astype(np.float32).reshape(n_vertices, -1, 3)
+        sh = np.concatenate([sh_dc, rest], axis=1)
+        degree = int(np.sqrt(sh.shape[1])) - 1
+        if (degree + 1) ** 2 != sh.shape[1]:
+            raise ValueError("PLY SH coefficient count must be a perfect square")
+    else:
+        sh = sh_dc
     scales = np.exp(stack(["scale_0", "scale_1", "scale_2"]).astype(np.float32))
     opacities = 1.0 / (1.0 + np.exp(-stack(["opacity"]).astype(np.float32).reshape(-1, 1)))
     quats = stack(["rot_0", "rot_1", "rot_2", "rot_3"]).astype(np.float32)
