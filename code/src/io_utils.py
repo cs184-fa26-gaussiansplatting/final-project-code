@@ -5,10 +5,23 @@ import numpy as np
 
 SH_C0 = 0.28209479177387814
 BLENDER_TO_SUPERSPLAT = np.diag([-1.0, -1.0, -1.0]).astype(np.float32)
+OBJ_TO_BLENDER = np.array(
+    [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+    dtype=np.float32,
+)
+
+
+def transform_obj_to_blender(coordinates):
+    """Convert default Blender-imported Y-up OBJ coordinates to Blender Z-up."""
+    return np.asarray(coordinates, dtype=np.float32) @ OBJ_TO_BLENDER.T
 
 
 def transform_to_supersplat(coordinates):
     return np.asarray(coordinates, dtype=np.float32) @ BLENDER_TO_SUPERSPLAT.T
+
+
+def transform_obj_to_supersplat(coordinates):
+    return transform_to_supersplat(transform_obj_to_blender(coordinates))
 
 
 def load_points(path):

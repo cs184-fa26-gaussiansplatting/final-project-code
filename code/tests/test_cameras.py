@@ -10,9 +10,43 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cameras import load_cameras, transform_viewmat_to_supersplat
+from io_utils import transform_obj_to_blender, transform_obj_to_supersplat
 
 
 class CameraTests(unittest.TestCase):
+    def test_obj_axis_conversion_matches_blender_import_and_camera_pose(self):
+        basis = np.eye(3, dtype=np.float32)
+        expected_blender = np.array(
+            [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+            dtype=np.float32,
+        )
+        np.testing.assert_allclose(transform_obj_to_blender(basis), expected_blender)
+
+        viewmat = np.array(
+            [
+                [0.0, -1.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0, -2.0],
+                [0.0, 0.0, 1.0, 3.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            dtype=np.float32,
+        )
+        obj_points = np.array(
+            [[0.3, -0.8, 1.2], [-1.0, 0.5, 0.25]], dtype=np.float32
+        )
+        blender_points = transform_obj_to_blender(obj_points)
+        supersplat_points = transform_obj_to_supersplat(obj_points)
+        blender_homogeneous = np.concatenate(
+            [blender_points, np.ones((len(obj_points), 1), dtype=np.float32)], axis=1
+        )
+        supersplat_homogeneous = np.concatenate(
+            [supersplat_points, np.ones((len(obj_points), 1), dtype=np.float32)], axis=1
+        )
+        np.testing.assert_allclose(
+            (viewmat @ blender_homogeneous.T).T,
+            (transform_viewmat_to_supersplat(viewmat) @ supersplat_homogeneous.T).T,
+        )
+
     def test_load_cameras_uses_blender_exported_pose_and_intrinsics(self):
         viewmat = np.array(
             [

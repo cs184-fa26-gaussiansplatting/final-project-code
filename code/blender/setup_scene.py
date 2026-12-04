@@ -50,7 +50,11 @@ def setup_hdri(hdri_path=None):
 def import_mesh(mesh_path):
     ext = os.path.splitext(mesh_path)[1].lower()
     if ext == ".obj":
-        bpy.ops.wm.obj_import(filepath=mesh_path)
+        bpy.ops.wm.obj_import(
+            filepath=mesh_path,
+            forward_axis="NEGATIVE_Z",
+            up_axis="Y",
+        )
     elif ext == ".ply":
         bpy.ops.import_mesh.ply(filepath=mesh_path)
     elif ext == ".glb" or ext == ".gltf":
@@ -209,7 +213,10 @@ def main():
         all_coords = []
         for m in meshes:
             for v in m.data.vertices:
-                all_coords.append((v.co.x, v.co.y, v.co.z))
+                world_coord = m.matrix_world @ v.co
+                all_coords.append(
+                    (world_coord.x, world_coord.y, world_coord.z)
+                )
         if all_coords:
             cx = sum(c[0] for c in all_coords) / len(all_coords)
             cy = sum(c[1] for c in all_coords) / len(all_coords)

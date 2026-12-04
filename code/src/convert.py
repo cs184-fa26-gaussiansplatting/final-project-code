@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from io_utils import transform_to_supersplat
+from io_utils import transform_obj_to_supersplat
 
 
 def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=0.95):
@@ -15,7 +15,7 @@ def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=0.95):
         raise ValueError("opacity must be between zero and one")
 
     n = positions.shape[0]
-    positions = transform_to_supersplat(positions)
+    positions = transform_obj_to_supersplat(positions)
     colors = np.asarray(colors, dtype=np.float32)
     if colors.max() > 1.0:
         colors = colors / 255.0
@@ -27,7 +27,7 @@ def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=0.95):
         norms = np.linalg.norm(normals, axis=1, keepdims=True)
         norms[norms == 0] = 1.0
         normals = normals / norms
-        normals = transform_to_supersplat(normals)
+        normals = transform_obj_to_supersplat(normals)
 
     # default scale per point
     scales = np.full((n, 3), np.log(scale), dtype=np.float32)

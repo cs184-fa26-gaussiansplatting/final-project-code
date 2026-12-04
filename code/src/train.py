@@ -14,7 +14,7 @@ from io_utils import (
     estimate_scale,
     initialize_gaussians,
     load_points,
-    transform_to_supersplat,
+    transform_obj_to_supersplat,
     write_ply,
 )
 from metrics import psnr, ssim
@@ -270,9 +270,9 @@ def main():
 
     t0 = time.perf_counter()
     points, colors, normals = load_points(args.points)
-    points = transform_to_supersplat(points)
+    points = transform_obj_to_supersplat(points)
     if normals is not None:
-        normals = transform_to_supersplat(normals)
+        normals = transform_obj_to_supersplat(normals)
     if args.auto_init_scale:
         init_scale = estimate_scale(points, seed=args.seed)
         print("estimated initial scale: %.5f" % init_scale)
