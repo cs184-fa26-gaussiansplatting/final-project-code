@@ -55,6 +55,38 @@ class TrainingTests(unittest.TestCase):
         np.testing.assert_allclose(loaded["scales"], params["scales"], rtol=1e-6)
         np.testing.assert_allclose(loaded["opacities"], params["opacities"], atol=1e-6)
 
+    def test_ply_reader_rejects_malformed_binary_body(self):
+        params = {
+            "means": np.zeros((1, 3), dtype=np.float32),
+            "sh": np.zeros((1, 1, 3), dtype=np.float32),
+            "scales": np.full((1, 3), 0.001, dtype=np.float32),
+            "quats": np.array([[1, 0, 0, 0]], dtype=np.float32),
+            "opacities": np.array([[0.95]], dtype=np.float32),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "malformed.ply"
+            write_ply(str(path), params)
+            with path.open("ab") as ply_file:
+                ply_file.write(b"\x00")
+
+            with self.assertRaisesRegex(ValueError, "data size mismatch"):
+                read_ply(str(path))
+
+    def test_ply_reader_rejects_non_finite_properties(self):
+        params = {
+            "means": np.array([[np.nan, 0, 0]], dtype=np.float32),
+            "sh": np.zeros((1, 1, 3), dtype=np.float32),
+            "scales": np.full((1, 3), 0.001, dtype=np.float32),
+            "quats": np.array([[1, 0, 0, 0]], dtype=np.float32),
+            "opacities": np.array([[0.95]], dtype=np.float32),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "non_finite.ply")
+            write_ply(path, params)
+
+            with self.assertRaisesRegex(ValueError, "non-finite values"):
+                read_ply(path)
+
     def test_refinement_duplicates_high_gradient_small_gaussians(self):
         init = initialize_gaussians(
             np.zeros((2, 3), dtype=np.float32),

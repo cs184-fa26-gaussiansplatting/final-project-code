@@ -230,8 +230,22 @@ def read_ply(path):
     else:
         endian = "<" if "little" in fmt else ">"
         dtype = [(name, endian + PLY_TYPE_MAP[ptype]) for ptype, name in properties]
+        expected_size = n_vertices * np.dtype(dtype).itemsize
+        if len(body) != expected_size:
+            raise ValueError(
+                "Binary PLY vertex data size mismatch: expected %d bytes, found %d"
+                % (expected_size, len(body))
+            )
         data = np.frombuffer(body, dtype=dtype, count=n_vertices)
         columns = {name: data[name].astype(np.float64) for name in data.dtype.names}
+
+    nonfinite = [
+        name for name, values in columns.items() if not np.isfinite(values).all()
+    ]
+    if nonfinite:
+        raise ValueError(
+            "PLY contains non-finite values in: %s" % ", ".join(nonfinite)
+        )
 
     def stack(names):
         return np.stack([columns[name] for name in names], axis=1)
