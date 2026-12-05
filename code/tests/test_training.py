@@ -133,7 +133,7 @@ class TrainingTests(unittest.TestCase):
 
         torch.testing.assert_close(
             rasterizer.call_args.kwargs["backgrounds"],
-            background.view(1, 1, 1, 3).expand(1, 2, 2, 3),
+            background[None],
         )
 
     def test_refinement_duplicates_high_gradient_small_gaussians(self):

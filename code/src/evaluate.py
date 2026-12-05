@@ -27,11 +27,6 @@ def parse_args():
 
 
 def render_view(params, viewmat, K, width, height, sh_degree, background=None):
-    backgrounds = None
-    if background is not None:
-        backgrounds = background.view(1, 1, 1, 3).expand(
-            1, height, width, 3
-        ).contiguous()
     colors, _, _ = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
@@ -45,7 +40,7 @@ def render_view(params, viewmat, K, width, height, sh_degree, background=None):
         sh_degree=sh_degree,
         near_plane=0.01,
         far_plane=1e3,
-        backgrounds=backgrounds,
+        backgrounds=background[None] if background is not None else None,
     )
     return colors[0]
 
