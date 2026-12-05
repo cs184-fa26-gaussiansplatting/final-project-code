@@ -22,6 +22,7 @@ from train import (
     render_view,
     scheduled_sh_degree,
 )
+import evaluate as evaluation_script
 
 
 class TrainingTests(unittest.TestCase):
@@ -133,7 +134,62 @@ class TrainingTests(unittest.TestCase):
 
         torch.testing.assert_close(
             rasterizer.call_args.kwargs["backgrounds"],
-            background[None],
+            background,
+        )
+        self.assertTrue(rasterizer.call_args.kwargs["packed"])
+
+    def test_unpacked_render_view_adds_camera_background_dimension(self):
+        params = {
+            "means": torch.zeros((1, 3)),
+            "quats": torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+            "scales": torch.zeros((1, 3)),
+            "opacities": torch.zeros((1, 1)),
+            "sh": torch.zeros((1, 1, 3)),
+        }
+        rendered = torch.zeros((1, 2, 2, 3))
+        background = torch.tensor([0.2, 0.3, 0.4])
+        with patch("train.rasterization", return_value=(rendered, None, {})) as rasterizer:
+            render_view(
+                params,
+                torch.eye(4),
+                torch.eye(3),
+                width=2,
+                height=2,
+                return_info=True,
+                background=background,
+            )
+
+        self.assertFalse(rasterizer.call_args.kwargs["packed"])
+        torch.testing.assert_close(
+            rasterizer.call_args.kwargs["backgrounds"], background[None]
+        )
+
+    def test_standalone_evaluation_uses_packed_background_shape(self):
+        params = {
+            "means": torch.zeros((1, 3)),
+            "quats": torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+            "scales": torch.zeros((1, 3)),
+            "opacities": torch.zeros((1, 1)),
+            "sh": torch.zeros((1, 1, 3)),
+        }
+        rendered = torch.zeros((1, 2, 2, 3))
+        background = torch.tensor([0.2, 0.3, 0.4])
+        with patch(
+            "evaluate.rasterization", return_value=(rendered, None, {})
+        ) as rasterizer:
+            evaluation_script.render_view(
+                params,
+                torch.eye(4),
+                torch.eye(3),
+                width=2,
+                height=2,
+                sh_degree=0,
+                background=background,
+            )
+
+        self.assertTrue(rasterizer.call_args.kwargs["packed"])
+        torch.testing.assert_close(
+            rasterizer.call_args.kwargs["backgrounds"], background
         )
 
     def test_refinement_duplicates_high_gradient_small_gaussians(self):

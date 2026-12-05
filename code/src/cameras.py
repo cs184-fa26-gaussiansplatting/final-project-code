@@ -40,9 +40,9 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
     """Load camera poses, intrinsics, and reference images.
 
     Returns a dict with ``viewmats`` in SuperSplat coordinates (C,4,4),
-    ``Ks`` (C,3,3), ``images`` (C,H,W,3) in [0,1], plus ``width`` and
-    ``backgrounds`` (C,3), ``width``, and ``height``. Background colors are
-    estimated from the outer image border to match the Blender HDRI backdrop.
+    ``Ks`` (C,3,3), ``images`` (C,H,W,3) in [0,1], ``backgrounds`` (C,3),
+    ``width``, and ``height``. Background colors are estimated from the outer
+    image border to match the Blender HDRI backdrop.
     """
     with open(cameras_json, "r") as f:
         data = json.load(f)

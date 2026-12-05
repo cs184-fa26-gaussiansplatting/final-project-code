@@ -40,7 +40,8 @@ def render_view(params, viewmat, K, width, height, sh_degree, background=None):
         sh_degree=sh_degree,
         near_plane=0.01,
         far_plane=1e3,
-        backgrounds=background[None] if background is not None else None,
+        packed=True,
+        backgrounds=background,
     )
     return colors[0]
 
