@@ -1,5 +1,6 @@
 import json
 import os
+import warnings
 
 import numpy as np
 from PIL import Image
@@ -40,9 +41,9 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
     """Load camera poses, intrinsics, and reference images.
 
     Returns a dict with ``viewmats`` in SuperSplat coordinates (C,4,4),
-    ``Ks`` (C,3,3), ``images`` (C,H,W,3) in [0,1], ``backgrounds`` (C,3),
-    ``width``, and ``height``. Background colors are estimated from the outer
-    image border to match the Blender HDRI backdrop.
+    ``Ks`` (C,3,3), ``images`` and per-camera ``backgrounds`` (C,H,W,3) in
+    [0,1], ``width``, and ``height``. Older metadata without background plates
+    falls back to a constant border color with a warning.
     """
     with open(cameras_json, "r") as f:
         data = json.load(f)
@@ -57,6 +58,7 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
     intrinsics = []
     images = []
     backgrounds = []
+    missing_backgrounds = 0
     width = height = None
 
     for cam in entries:
@@ -86,10 +88,42 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
         viewmats.append(transform_viewmat_to_supersplat(viewmat))
         intrinsics.append(intrinsics_for(cam))
         images.append(rgb)
-        backgrounds.append(estimate_background(rgb))
+        background_name = cam.get("background")
+        if background_name is None:
+            background = np.broadcast_to(
+                estimate_background(rgb), (h, w, 3)
+            ).copy()
+            missing_backgrounds += 1
+        else:
+            background_path = background_name
+            if not os.path.isabs(background_path):
+                background_path = os.path.join(renders_dir, background_name)
+            if not os.path.exists(background_path):
+                raise FileNotFoundError(
+                    "Background plate not found: %s" % background_path
+                )
+            with Image.open(background_path) as background_image:
+                background = (
+                    np.asarray(background_image.convert("RGB"), dtype=np.float32)
+                    / 255.0
+                )
+            if background.shape != rgb.shape:
+                raise ValueError(
+                    "Background plate %s has shape %s; expected %s"
+                    % (background_path, background.shape, rgb.shape)
+                )
+        backgrounds.append(background)
 
     if not images:
         raise ValueError("No cameras found in %s" % cameras_json)
+    if missing_backgrounds:
+        warnings.warn(
+            "%d camera(s) have no per-pixel background plates; using a constant "
+            "border color. Regenerate cameras and renders with setup_scene.py "
+            "to match an HDRI background." % missing_backgrounds,
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
     return {
         "viewmats": np.stack(viewmats),

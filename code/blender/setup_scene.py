@@ -232,6 +232,8 @@ def main():
     look_at = center
 
     os.makedirs(args.outdir, exist_ok=True)
+    background_dir = os.path.join(args.outdir, "backgrounds")
+    os.makedirs(background_dir, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.cameras)) or ".", exist_ok=True)
 
     camera_meta = []
@@ -242,8 +244,20 @@ def main():
         scene.camera = cam
         bpy.context.view_layer.update()
         viewmat, intrinsics = camera_calibration(scene, cam)
-        scene.render.filepath = os.path.join(args.outdir, "cam%02d.png" % i)
+        image_name = "cam%02d.png" % i
+        scene.render.filepath = os.path.join(args.outdir, image_name)
         bpy.ops.render.render(write_still=True)
+        background_name = "backgrounds/cam%02d.png" % i
+        background_path = os.path.join(args.outdir, background_name)
+        hidden_states = [mesh.hide_render for mesh in meshes]
+        try:
+            for mesh in meshes:
+                mesh.hide_render = True
+            scene.render.filepath = background_path
+            bpy.ops.render.render(write_still=True)
+        finally:
+            for mesh, hidden in zip(meshes, hidden_states):
+                mesh.hide_render = hidden
         camera_meta.append({
             "index": i,
             "name": cam_name,
@@ -251,11 +265,12 @@ def main():
             "look_at": list(look_at),
             "viewmat": viewmat,
             "K": intrinsics,
-            "image": "cam%02d.png" % i,
+            "image": image_name,
+            "background": background_name,
         })
 
     with open(args.cameras, "w") as f:
-        json.dump({"camera_format": 2, "cameras": camera_meta}, f, indent=2)
+        json.dump({"camera_format": 3, "cameras": camera_meta}, f, indent=2)
 
     print("rendered %d cameras -> %s" % (len(cams), args.outdir))
     print("camera metadata -> %s" % args.cameras)

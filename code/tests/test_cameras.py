@@ -89,16 +89,54 @@ class CameraTests(unittest.TestCase):
                 )
             )
 
-            cameras = load_cameras(str(cameras_path), str(renders), device="cpu")
+            with self.assertWarnsRegex(RuntimeWarning, "no per-pixel background plates"):
+                cameras = load_cameras(
+                    str(cameras_path), str(renders), device="cpu"
+                )
 
         np.testing.assert_allclose(
             cameras["viewmats"][0], transform_viewmat_to_supersplat(viewmat)
         )
         np.testing.assert_allclose(cameras["Ks"][0], intrinsics)
         self.assertEqual(cameras["images"].shape, (1, 3, 4, 3))
-        np.testing.assert_allclose(
-            cameras["backgrounds"][0], np.array([64, 128, 192]) / 255.0, atol=1e-6
+        expected_background = np.broadcast_to(
+            np.array([64, 128, 192], dtype=np.float32) / 255.0,
+            (3, 4, 3),
         )
+        np.testing.assert_allclose(cameras["backgrounds"][0], expected_background, atol=1e-6)
+
+    def test_load_cameras_reads_spatial_background_plate(self):
+        viewmat = np.eye(4, dtype=np.float32)
+        intrinsics = np.eye(3, dtype=np.float32)
+        background = np.arange(36, dtype=np.uint8).reshape((3, 4, 3))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            renders = root / "renders"
+            background_dir = renders / "backgrounds"
+            background_dir.mkdir(parents=True)
+            Image.new("RGB", (4, 3), (0, 0, 0)).save(renders / "cam.png")
+            Image.fromarray(background).save(background_dir / "cam_background.png")
+            cameras_path = root / "cameras.json"
+            cameras_path.write_text(
+                json.dumps(
+                    {
+                        "camera_format": 3,
+                        "cameras": [
+                            {
+                                "image": "cam.png",
+                                "background": "backgrounds/cam_background.png",
+                                "viewmat": viewmat.tolist(),
+                                "K": intrinsics.tolist(),
+                            }
+                        ],
+                    }
+                )
+            )
+
+            cameras = load_cameras(str(cameras_path), str(renders), device="cpu")
+
+        self.assertEqual(cameras["backgrounds"].shape, (1, 3, 4, 3))
+        np.testing.assert_allclose(cameras["backgrounds"][0], background / 255.0)
 
     def test_load_cameras_rejects_legacy_pose_only_metadata(self):
         with tempfile.TemporaryDirectory() as directory:

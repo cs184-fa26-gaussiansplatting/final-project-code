@@ -10,6 +10,7 @@ from cameras import load_cameras
 from gsplat_quiet import import_rasterization
 from io_utils import read_ply
 from metrics import psnr, ssim
+from render_utils import composite_background
 
 rasterization = None
 
@@ -27,7 +28,7 @@ def parse_args():
 
 
 def render_view(params, viewmat, K, width, height, sh_degree, background=None):
-    colors, _, _ = rasterization(
+    colors, alphas, _ = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
         scales=torch.exp(params["scales"]),
@@ -41,9 +42,9 @@ def render_view(params, viewmat, K, width, height, sh_degree, background=None):
         near_plane=0.01,
         far_plane=1e3,
         packed=True,
-        backgrounds=background,
+        backgrounds=None,
     )
-    return colors[0]
+    return composite_background(colors[0], alphas[0], background)
 
 
 def main():

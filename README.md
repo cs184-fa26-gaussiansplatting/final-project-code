@@ -13,7 +13,7 @@
   * `python code/src/sample.py data/test.obj -o output/points.npy --ply output/points.ply -n 10000 --seed 0`
   * OBJ `mtllib`/`map_Kd` textures are sampled through face UV coordinates; without UVs, material diffuse colors are used.
   * Training and conversion apply the same Y-up OBJ to Blender Z-up axis conversion as the Blender importer before mapping points into SuperSplat coordinates.
-  * Training and evaluation estimate a per-camera background color from the image border, so the Gaussian renderer does not optimize the Blender HDRI backdrop as foreground splats.
+  * Training and evaluation composite splats over per-camera background plates rendered by Blender, preserving spatially varying HDRI backgrounds instead of approximating them with one color.
 * View the sampled point cloud
   * `python code/src/view_points.py`
   * To view another file: `python code/src/view_points.py path/to/points.npy`
@@ -22,7 +22,8 @@
 * Render reference images with Blender
   * `blender --background --python code/blender/setup_scene.py -- --mesh data/test.obj --hdri data/hdri.exr --outdir output/renders --cameras output/cameras.json --num-cams 8`
   * Relative input and output paths are resolved from the repository root, regardless of Blender's working directory.
-  * Camera metadata stores Blender's exact world-to-camera matrices and intrinsics. After upgrading, regenerate both the cameras file and renders before training; legacy pose-only metadata is rejected because it cannot describe Blender's camera roll reliably at the orbit poles.
+  * Camera metadata stores Blender's exact world-to-camera matrices, intrinsics, and paths to background-only plates under `output/renders/backgrounds/`. Regenerate both the cameras file and renders after changing the mesh, HDRI, or camera setup; older metadata lacks these plates and falls back to a constant border color. Legacy pose-only metadata is rejected because it cannot describe Blender's camera roll reliably at the orbit poles.
+  * Each camera render includes an additional background-only render, so generation takes longer than one render per camera.
   * The orbit radius scales with the mesh by default; pass `--radius` to set a fixed radius.
   * `--num-cams` sets the number of cameras in each orbit ring; the default produces 16 renders total.
 * Train the Gaussian splat (requires an NVIDIA CUDA GPU; initialization uses the same coordinate mapping and default scale as `convert.py`)
@@ -47,7 +48,7 @@ Training uses `gsplat`'s differentiable rasterizer, which requires an NVIDIA CUD
    * In Colab open the **key icon** (Secrets), add `GITHUB_TOKEN`, and enable **Notebook access**.
    * Alternatively, download the repo as a ZIP and unzip it in `/content` instead of cloning.
 4. Run the cells in order. The notebook will:
-   * clone this repository using `GITHUB_TOKEN` (no data upload needed; `output/monkey.npy`, `output/cameras.json`, and `output/renders/` are committed)
+   * clone this repository using `GITHUB_TOKEN` (pre-generated monkey inputs are included)
    * install `gsplat` and `tqdm` (Colab already provides a CUDA-enabled PyTorch)
    * verify CUDA and `gsplat` are available
    * run the training stage:
@@ -57,6 +58,7 @@ Training uses `gsplat`'s differentiable rasterizer, which requires an NVIDIA CUD
 
 Notes:
 * The first `gsplat` rasterization call JIT-compiles CUDA kernels and can take a few minutes.
+* The committed camera/render assets predate per-pixel background plates and trigger a warning plus a constant-color fallback. For a spatially varying HDRI such as `street_night.exr`, regenerate cameras and renders with the Blender command above, then make the generated camera JSON and `renders/` directory (including `renders/backgrounds/`) available at the paths configured in the notebook.
 * `gsplat`'s build spinner/compiler output is redirected to `output/gsplat_build.log` so it cannot flood the notebook and crash the browser tab. Set `GSPLAT_VERBOSE=1` to see it live, or `tail output/gsplat_build.log` if initialization fails.
 * Pass `--quiet` to `train.py` to print only periodic evaluations and the final result.
 * Colab runtimes are ephemeral; download `trained.ply` or copy it to Google Drive before the session ends.
@@ -66,6 +68,7 @@ Notes:
 * `output/points.npy`, `output/points.ply`
 * `output/splat.ply`
 * `output/renders/*.png`, `output/cameras.json`
+* `output/renders/backgrounds/*.png`
 * `output/trained.ply` (after training)
 * `output/eval/compare_*.png` (after evaluation)
 * `output/train_eval/step_XXXXXX/compare_*.png` (during training)

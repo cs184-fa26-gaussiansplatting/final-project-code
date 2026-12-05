@@ -18,6 +18,7 @@ from io_utils import (
     write_ply,
 )
 from metrics import psnr, ssim
+from render_utils import composite_background
 
 rasterization = None
 
@@ -113,14 +114,7 @@ def render_view(
     background=None,
 ):
     packed = not return_info
-    if background is None:
-        backgrounds = None
-    elif packed:
-        backgrounds = background
-    else:
-        backgrounds = background[None]
-
-    colors, _, info = rasterization(
+    colors, alphas, info = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
         scales=torch.exp(params["scales"]),
@@ -134,9 +128,10 @@ def render_view(
         near_plane=0.01,
         far_plane=1e3,
         packed=packed,
-        backgrounds=backgrounds,
+        backgrounds=None,
     )
-    return (colors[0], info) if return_info else colors[0]
+    image = composite_background(colors[0], alphas[0], background)
+    return (image, info) if return_info else image
 
 
 @torch.no_grad()
