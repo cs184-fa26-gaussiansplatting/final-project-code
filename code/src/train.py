@@ -314,6 +314,7 @@ def main():
     cams["viewmats"] = torch.tensor(cams["viewmats"], device=device)
     cams["Ks"] = torch.tensor(cams["Ks"], device=device)
     cams["images"] = torch.tensor(cams["images"], device=device)
+    cams["backgrounds"] = torch.tensor(cams["backgrounds"], device=device)
 
     print(
         "loaded %d Gaussians, %d cameras at %dx%d"
