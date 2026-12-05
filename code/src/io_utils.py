@@ -4,6 +4,7 @@ import struct
 import numpy as np
 
 SH_C0 = 0.28209479177387814
+OPACITY_EPSILON = 1e-6
 BLENDER_TO_SUPERSPLAT = np.diag([-1.0, -1.0, -1.0]).astype(np.float32)
 OBJ_TO_BLENDER = np.array(
     [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
@@ -22,6 +23,12 @@ def transform_to_supersplat(coordinates):
 
 def transform_obj_to_supersplat(coordinates):
     return transform_to_supersplat(transform_obj_to_blender(coordinates))
+
+
+def opacity_to_logit(opacity):
+    opacity = np.asarray(opacity, dtype=np.float32)
+    opacity = np.clip(opacity, OPACITY_EPSILON, 1.0 - OPACITY_EPSILON)
+    return np.log(opacity) - np.log1p(-opacity)
 
 
 def load_points(path):
@@ -91,12 +98,14 @@ def estimate_scale(points, max_samples=1000, seed=0):
 
 
 def initialize_gaussians(
-    points, colors, normals=None, init_scale=0.001, init_opacity=0.95, sh_degree=0
+    points, colors, normals=None, init_scale=0.001, init_opacity=1.0, sh_degree=0
 ):
     """Build the initial trainable Gaussian parameters from a point cloud."""
     n = points.shape[0]
     if sh_degree < 0:
         raise ValueError("SH degree must be non-negative")
+    if not np.isfinite(init_opacity) or not 0.0 < init_opacity <= 1.0:
+        raise ValueError("Initial opacity must be in (0, 1]")
     if normals is None:
         quats = np.zeros((n, 4), dtype=np.float32)
         quats[:, 0] = 1.0
@@ -110,7 +119,7 @@ def initialize_gaussians(
         "sh": sh,
         "scales": np.full((n, 3), np.log(init_scale), dtype=np.float32),
         "quats": quats,
-        "opacities": np.full((n, 1), np.log(init_opacity / (1.0 - init_opacity)), dtype=np.float32),
+        "opacities": np.full((n, 1), opacity_to_logit(init_opacity), dtype=np.float32),
     }
 
 
@@ -154,9 +163,8 @@ def write_ply(path, params):
     scales = np.log(np.clip(np.asarray(params["scales"], dtype=np.float32), 1e-12, None))
     quats = np.asarray(params["quats"], dtype=np.float32)
     quats = quats / np.clip(np.linalg.norm(quats, axis=1, keepdims=True), 1e-12, None)
-    opacities = np.asarray(params["opacities"], dtype=np.float32).reshape(-1)
-    opacities = np.log(np.clip(opacities, 1e-6, 1.0 - 1e-6)) - np.log(
-        np.clip(1.0 - opacities, 1e-6, 1.0)
+    opacities = opacity_to_logit(
+        np.asarray(params["opacities"], dtype=np.float32).reshape(-1)
     )
 
     n = means.shape[0]

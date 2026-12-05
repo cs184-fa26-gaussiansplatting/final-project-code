@@ -17,8 +17,8 @@
 * View the sampled point cloud
   * `python code/src/view_points.py`
   * To view another file: `python code/src/view_points.py path/to/points.npy`
-* Convert Blender Z-up points to SuperSplat axes (+X left, +Y away, +Z down; initial scale defaults to `0.001`)
-  * `python code/src/convert.py output/points.npy -o output/splat.ply --opacity 0.95`
+* Convert Blender Z-up points to SuperSplat axes (+X left, +Y away, +Z down; initial scale defaults to `0.001`, opacity to `1.0`)
+  * `python code/src/convert.py output/points.npy -o output/splat.ply --opacity 1.0`
 * Render reference images with Blender
   * `blender --background --python code/blender/setup_scene.py -- --mesh data/test.obj --hdri data/hdri.exr --outdir output/renders --cameras output/cameras.json --num-cams 8`
   * Relative input and output paths are resolved from the repository root, regardless of Blender's working directory.

@@ -46,7 +46,7 @@ def parse_args():
         action="store_true",
         help="Estimate initial scale from nearest-neighbor point spacing",
     )
-    parser.add_argument("--init-opacity", type=float, default=0.95, help="Initial opacity")
+    parser.add_argument("--init-opacity", type=float, default=1.0, help="Initial opacity")
     parser.add_argument("--ssim-weight", type=float, default=0.2, help="Weight for (1 - SSIM)")
     parser.add_argument(
         "--max-sh-degree", type=int, default=3, help="Maximum SH degree (0-3)"
@@ -258,8 +258,8 @@ def main():
         raise ValueError("--sh-degree-interval must be at least 1")
     if args.init_scale <= 0.0:
         raise ValueError("--init-scale must be greater than zero")
-    if not 0.0 < args.init_opacity < 1.0:
-        raise ValueError("--init-opacity must be between zero and one")
+    if not 0.0 < args.init_opacity <= 1.0:
+        raise ValueError("--init-opacity must be in (0, 1]")
     if args.refine_start_iter < 0 or args.refine_every < 1:
         raise ValueError("Refinement start must be non-negative and interval positive")
     if args.opacity_reset_every < 1:

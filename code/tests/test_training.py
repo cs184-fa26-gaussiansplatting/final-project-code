@@ -13,12 +13,14 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from io_utils import estimate_scale, initialize_gaussians, read_ply, write_ply
+from convert import write_ply as write_converted_ply
 from train import (
     build_optimizers,
     build_parameters,
     load_checkpoint,
     save_checkpoint,
     evaluate,
+    parse_args,
     render_view,
     scheduled_sh_degree,
 )
@@ -36,6 +38,26 @@ class TrainingTests(unittest.TestCase):
         params = initialize_gaussians(points, colors, sh_degree=3)
         self.assertEqual(params["sh"].shape, (2, 16, 3))
         np.testing.assert_array_equal(params["sh"][:, 1:, :], 0.0)
+        self.assertTrue(np.isfinite(params["opacities"]).all())
+        self.assertTrue(np.all(1.0 / (1.0 + np.exp(-params["opacities"])) > 0.99999))
+
+    def test_training_cli_defaults_initial_opacity_to_one(self):
+        with patch("sys.argv", ["train.py"]):
+            self.assertEqual(parse_args().init_opacity, 1.0)
+
+    def test_converter_default_opacity_one_is_exported_finitely(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "opaque.ply")
+            write_converted_ply(
+                path,
+                np.array([[0.0, 0.0, 0.0]], dtype=np.float32),
+                np.array([[0.5, 0.5, 0.5]], dtype=np.float32),
+            )
+            result = read_ply(path)
+
+        self.assertTrue(np.isfinite(result["opacities"]).all())
+        self.assertGreater(float(result["opacities"][0, 0]), 0.99999)
+        self.assertLess(float(result["opacities"][0, 0]), 1.0)
 
     def test_sh_degree_schedule_increases_at_configured_intervals(self):
         self.assertEqual(scheduled_sh_degree(1, max_degree=3, interval=100), 0)
@@ -252,7 +274,7 @@ class TrainingTests(unittest.TestCase):
             sh_degree_interval=1000,
             init_scale=0.001,
             auto_init_scale=False,
-            init_opacity=0.95,
+            init_opacity=1.0,
             refine_start_iter=0,
             refine_every=1,
             prune_opacity=0.005,

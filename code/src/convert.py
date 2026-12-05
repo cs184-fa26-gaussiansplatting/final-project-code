@@ -5,14 +5,14 @@ import time
 
 import numpy as np
 
-from io_utils import transform_obj_to_supersplat
+from io_utils import opacity_to_logit, transform_obj_to_supersplat
 
 
-def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=0.95):
+def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=1.0):
     if scale <= 0.0:
         raise ValueError("scale must be greater than zero")
-    if not 0.0 < opacity < 1.0:
-        raise ValueError("opacity must be between zero and one")
+    if not 0.0 < opacity <= 1.0:
+        raise ValueError("opacity must be in (0, 1]")
 
     n = positions.shape[0]
     positions = transform_obj_to_supersplat(positions)
@@ -46,7 +46,7 @@ def write_ply(path, positions, colors, normals=None, scale=0.001, opacity=0.95):
             q = q / (np.linalg.norm(q) + 1e-8)
         quats[i] = q
 
-    opacity_logit = np.log(opacity / (1.0 - opacity))
+    opacity_logit = float(opacity_to_logit(opacity))
     opacities = np.full((n, 1), opacity_logit, dtype=np.float32)
     # SH DC: color = 0.5 + C0 * sh_dc  =>  sh_dc = (color - 0.5) / C0
     C0 = 0.28209479177387814
@@ -103,7 +103,7 @@ def main():
         "--scale", type=float, default=0.001, help="Per-point scale (default 0.001)"
     )
     parser.add_argument(
-        "--opacity", type=float, default=0.95, help="Per-point opacity (default 0.95)"
+        "--opacity", type=float, default=1.0, help="Per-point opacity (default 1.0)"
     )
     args = parser.parse_args()
 
