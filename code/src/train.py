@@ -112,6 +112,11 @@ def render_view(
     params, viewmat, K, width, height, sh_degree=0, return_info=False,
     background=None,
 ):
+    backgrounds = None
+    if background is not None:
+        backgrounds = background.view(1, 1, 1, 3).expand(
+            1, height, width, 3
+        ).contiguous()
     colors, _, info = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
@@ -126,7 +131,7 @@ def render_view(
         near_plane=0.01,
         far_plane=1e3,
         packed=not return_info,
-        backgrounds=background[None] if background is not None else None,
+        backgrounds=backgrounds,
     )
     return (colors[0], info) if return_info else colors[0]
 
