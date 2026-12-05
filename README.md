@@ -13,6 +13,7 @@
   * `python code/src/sample.py data/test.obj -o output/points.npy --ply output/points.ply -n 10000 --seed 0`
   * OBJ `mtllib`/`map_Kd` textures are sampled through face UV coordinates; without UVs, material diffuse colors are used.
   * Training and conversion apply the same Y-up OBJ to Blender Z-up axis conversion as the Blender importer before mapping points into SuperSplat coordinates.
+  * Training and evaluation estimate a per-camera background color from the image border, so the Gaussian renderer does not optimize the Blender HDRI backdrop as foreground splats.
 * View the sampled point cloud
   * `python code/src/view_points.py`
   * To view another file: `python code/src/view_points.py path/to/points.npy`

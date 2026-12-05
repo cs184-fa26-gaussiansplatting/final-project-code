@@ -19,6 +19,7 @@ from train import (
     load_checkpoint,
     save_checkpoint,
     evaluate,
+    render_view,
     scheduled_sh_degree,
 )
 
@@ -109,6 +110,30 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(pixels.shape, (2, 6, 3))
         np.testing.assert_array_equal(pixels[:, :3], 128)
         np.testing.assert_array_equal(pixels[:, 3:], 0)
+
+    def test_render_view_passes_background_to_gsplat(self):
+        params = {
+            "means": torch.zeros((1, 3)),
+            "quats": torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+            "scales": torch.zeros((1, 3)),
+            "opacities": torch.zeros((1, 1)),
+            "sh": torch.zeros((1, 1, 3)),
+        }
+        rendered = torch.zeros((1, 2, 2, 3))
+        background = torch.tensor([0.2, 0.3, 0.4])
+        with patch("train.rasterization", return_value=(rendered, None, {})) as rasterizer:
+            render_view(
+                params,
+                torch.eye(4),
+                torch.eye(3),
+                width=2,
+                height=2,
+                background=background,
+            )
+
+        torch.testing.assert_close(
+            rasterizer.call_args.kwargs["backgrounds"], background[None]
+        )
 
     def test_refinement_duplicates_high_gradient_small_gaussians(self):
         init = initialize_gaussians(

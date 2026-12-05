@@ -9,11 +9,18 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from cameras import load_cameras, transform_viewmat_to_supersplat
+from cameras import estimate_background, load_cameras, transform_viewmat_to_supersplat
 from io_utils import transform_obj_to_blender, transform_obj_to_supersplat
 
 
 class CameraTests(unittest.TestCase):
+    def test_background_estimate_ignores_center_foreground(self):
+        image = np.full((40, 40, 3), [20, 40, 60], dtype=np.float32)
+        image[10:30, 10:30] = [200, 180, 160]
+        np.testing.assert_array_equal(
+            estimate_background(image), np.array([20, 40, 60], dtype=np.float32)
+        )
+
     def test_obj_axis_conversion_matches_blender_import_and_camera_pose(self):
         basis = np.eye(3, dtype=np.float32)
         expected_blender = np.array(
@@ -89,6 +96,9 @@ class CameraTests(unittest.TestCase):
         )
         np.testing.assert_allclose(cameras["Ks"][0], intrinsics)
         self.assertEqual(cameras["images"].shape, (1, 3, 4, 3))
+        np.testing.assert_allclose(
+            cameras["backgrounds"][0], np.array([64, 128, 192]) / 255.0, atol=1e-6
+        )
 
     def test_load_cameras_rejects_legacy_pose_only_metadata(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -108,7 +108,10 @@ def build_optimizers(params, args):
     }
 
 
-def render_view(params, viewmat, K, width, height, sh_degree=0, return_info=False):
+def render_view(
+    params, viewmat, K, width, height, sh_degree=0, return_info=False,
+    background=None,
+):
     colors, _, info = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
@@ -123,6 +126,7 @@ def render_view(params, viewmat, K, width, height, sh_degree=0, return_info=Fals
         near_plane=0.01,
         far_plane=1e3,
         packed=not return_info,
+        backgrounds=background[None] if background is not None else None,
     )
     return (colors[0], info) if return_info else colors[0]
 
@@ -137,6 +141,9 @@ def evaluate(params, cams, sh_degree, image_dir=None):
         image = render_view(
             params, cams["viewmats"][i], cams["Ks"][i], cams["width"], cams["height"],
             sh_degree=sh_degree,
+            background=(
+                cams["backgrounds"][i] if "backgrounds" in cams else None
+            ),
         ).clamp(0.0, 1.0)
         target = cams["images"][i]
         psnr_values.append(psnr(image, target))
@@ -354,6 +361,7 @@ def main():
         image, info = render_view(
             params, cams["viewmats"][cam_idx], cams["Ks"][cam_idx],
             cams["width"], cams["height"], sh_degree=sh_degree, return_info=True,
+            background=cams["backgrounds"][cam_idx],
         )
         target = cams["images"][cam_idx]
         l1 = (image - target).abs().mean()

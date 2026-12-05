@@ -26,7 +26,7 @@ def parse_args():
     return parser.parse_args()
 
 
-def render_view(params, viewmat, K, width, height, sh_degree):
+def render_view(params, viewmat, K, width, height, sh_degree, background=None):
     colors, _, _ = rasterization(
         means=params["means"],
         quats=F.normalize(params["quats"], dim=-1),
@@ -40,6 +40,7 @@ def render_view(params, viewmat, K, width, height, sh_degree):
         sh_degree=sh_degree,
         near_plane=0.01,
         far_plane=1e3,
+        backgrounds=background[None] if background is not None else None,
     )
     return colors[0]
 
@@ -71,6 +72,7 @@ def main():
     viewmats = torch.tensor(cams["viewmats"], device=device)
     Ks = torch.tensor(cams["Ks"], device=device)
     images = torch.tensor(cams["images"], device=device)
+    backgrounds = torch.tensor(cams["backgrounds"], device=device)
 
     os.makedirs(args.outdir, exist_ok=True)
     psnr_values = []
@@ -78,7 +80,8 @@ def main():
     with torch.no_grad():
         for i in range(viewmats.shape[0]):
             render = render_view(
-                params, viewmats[i], Ks[i], cams["width"], cams["height"], sh_degree
+                params, viewmats[i], Ks[i], cams["width"], cams["height"], sh_degree,
+                background=backgrounds[i],
             ).clamp(0.0, 1.0)
             target = images[i]
             p = psnr(render, target)

@@ -14,6 +14,22 @@ def intrinsics_for(cam):
     return intrinsics
 
 
+def estimate_background(image):
+    """Estimate a constant background color from the outer 5% of an image."""
+    height, width = image.shape[:2]
+    border = max(1, int(min(height, width) * 0.05))
+    pixels = np.concatenate(
+        [
+            image[:border].reshape(-1, 3),
+            image[-border:].reshape(-1, 3),
+            image[:, :border].reshape(-1, 3),
+            image[:, -border:].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    return np.median(pixels, axis=0).astype(np.float32)
+
+
 def transform_viewmat_to_supersplat(viewmat):
     world_transform = np.eye(4, dtype=np.float32)
     world_transform[:3, :3] = BLENDER_TO_SUPERSPLAT
@@ -25,7 +41,8 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
 
     Returns a dict with ``viewmats`` in SuperSplat coordinates (C,4,4),
     ``Ks`` (C,3,3), ``images`` (C,H,W,3) in [0,1], plus ``width`` and
-    ``height``.
+    ``backgrounds`` (C,3), ``width``, and ``height``. Background colors are
+    estimated from the outer image border to match the Blender HDRI backdrop.
     """
     with open(cameras_json, "r") as f:
         data = json.load(f)
@@ -39,6 +56,7 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
     viewmats = []
     intrinsics = []
     images = []
+    backgrounds = []
     width = height = None
 
     for cam in entries:
@@ -68,6 +86,7 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
         viewmats.append(transform_viewmat_to_supersplat(viewmat))
         intrinsics.append(intrinsics_for(cam))
         images.append(rgb)
+        backgrounds.append(estimate_background(rgb))
 
     if not images:
         raise ValueError("No cameras found in %s" % cameras_json)
@@ -76,6 +95,7 @@ def load_cameras(cameras_json, renders_dir, device="cuda"):
         "viewmats": np.stack(viewmats),
         "Ks": np.stack(intrinsics),
         "images": np.stack(images),
+        "backgrounds": np.stack(backgrounds),
         "width": width,
         "height": height,
     }
